@@ -8,45 +8,62 @@
 \maketitle
 
 \begin{abstract}
-We study 10-class image classification on RIVAL10, an ImageNet-derived dataset with object masks. For Task~1 we design and train from scratch a 3-layer convolutional neural network (CNN) and a vision transformer (ViT). Design choices for the CNN were made by a controlled ablation: each change was tested with two seeds on a fixed validation split and kept only if it improved accuracy. We compare the two models beyond accuracy, with per-class results, a contingency table of joint correct/incorrect predictions, and mask-based tests of whether each model relies on the object or on the background. For Task~2 we use frozen features from three pretrained backbones (DINOv2, SigLIP2, ConvNeXt) with linear probes and a probability-averaging ensemble. The CNN reaches 84.2\,\% on our held-out test split, and the Task~2 ensemble 99.8\,\% (Kaggle public score 0.998). \todo{ViT number}
+We study 10-class image classification on RIVAL10, an ImageNet-derived dataset with object masks. For Task~1 we design and train from scratch a convolutional neural network (CNN) and a vision transformer (ViT). The CNN was built in two stages, a small 3-layer network and a deeper 5-block network at full resolution, each tuned by changing one setting at a time on a fixed validation split. The ViT uses a convolutional stem, fixed 2D sinusoidal position embeddings and strong regularization (MixUp, CutMix, RandAugment). We compare both models on the same held-out test images, beyond accuracy, with per-class results, a contingency table with McNemar's test, and mask-based tests of whether each model relies on the object or on its background. For Task~2 we fit linear probes on frozen features of three pretrained backbones and average their probabilities, reaching 99.8\,\% on our test split (Kaggle public score 0.998). \todo{final CNN and ViT test numbers and the main finding}
 \end{abstract}
 
 \section{Introduction}
-The assignment has two tasks: (1) design, train from scratch and analyse a CNN and a ViT; (2) obtain the best possible accuracy with any method, including pretrained models. Both are evaluated on a Kaggle competition. \todo{most important findings, 2--3 sentences}
+The assignment has two tasks: (1) design, train from scratch and analyse a CNN and a ViT; (2) obtain the best possible accuracy with any method, including pretrained models. Both are evaluated on a Kaggle competition. \todo{most important findings, 2--3 sentences, each with a one-sentence explanation}
+
+\section{Dataset}
+RIVAL10~\cite{rival10} contains images from 20 ImageNet synsets grouped into 10 classes (truck, frog, cat, plane, bird, car, equine, ship, deer, dog). The provided training set has 21{,}098 labelled $224\times224$ RGB images with a balanced class distribution (2{,}011--2{,}127 per class), and the test set has 5{,}286 unlabelled images. Each image comes with a binary object mask; the object covers 37\,\% of the pixels on average, so most of each image is background. We split the labelled data once into 70\,\% training (14{,}768 images), 15\,\% validation (3{,}165) and 15\,\% test (3{,}165), stratified by class with a fixed seed (\texttt{split.csv}). All models use this split: the validation part is used for every choice, and the test part only once, at the end, so the CNN and the ViT are compared on exactly the same unseen images. Images are normalized per channel with the training-split mean and standard deviation. The first CNN works on images downsampled to $64\times64$ (antialiased bilinear) to make experiments cheap; the final CNN and the ViT use the full $224\times224$ images.
 
 \section{Methodology}
 \subsection{CNN}
-\textbf{Baseline.} The baseline is a single $11\times11$ convolution (96 filters, stride 4), ReLU, max-pooling and a linear layer on the flattened feature maps, trained with Adam ($\text{lr}=10^{-3}$).
+\textbf{Stage 1: small CNN.} We start from a baseline made of a single $11\times11$ convolution (96 filters, stride 4), ReLU, max-pooling and a linear layer, trained with Adam ($\text{lr}=10^{-3}$). Our first model stacks three blocks of $3\times3$ convolution $\rightarrow$ batch normalization $\rightarrow$ ReLU $\rightarrow$ $2\times2$ max-pooling, with $w$, $2w$ and $4w$ filters, followed by global average pooling, dropout and a linear classifier. Stacking small kernels lets each layer see a larger area than the one before (edges, then textures, then object parts) with fewer parameters than one large kernel. Batch normalization stabilizes the activations, which permits higher learning rates, and global average pooling needs far fewer weights than flattening, which limits overfitting.
 
-\textbf{Architecture.} The final model stacks three blocks of $3\times3$ convolution $\rightarrow$ batch normalization $\rightarrow$ ReLU $\rightarrow$ $2\times2$ max-pooling, with $w$, $2w$ and $4w$ filters. Stacking small kernels lets each layer see a larger area than the one before: the first layer finds edges, the next ones textures and object parts. This needs fewer parameters than one large kernel, and each pooling halves the resolution so deeper filters see more of the image. Batch normalization stabilizes the activations, which permits higher learning rates. A global average pooling layer reduces each of the $4w$ maps to one number before a dropout layer and a linear classifier. This needs far fewer weights than flattening, which limits overfitting.
+\textbf{Stage 2: final CNN.} The small CNN plateaued at 85.5\,\% validation accuracy (Section~\ref{sec:res-cnn}), with a receptive field of only $22\times22$ pixels. The final CNN keeps the full $224\times224$ images and uses five blocks, each made of two $3\times3$ convolutions (with batch normalization and ReLU) followed by $2\times2$ max-pooling, with 32, 64, 128, 256 and 256 filters, then global average pooling, dropout and a linear layer (2.36M parameters). Two convolutions per block combine patterns twice at the same scale before the image is halved, and five blocks give each output unit a receptive field of about $156\times156$ pixels, large enough to cover a whole object.
 
-\textbf{Training.} We use the cross-entropy loss, the standard choice for single-label classification: it is the negative log-likelihood of the softmax output, so minimizing it pushes up the probability of the correct class. Label smoothing replaces the one-hot target by $0.9$ on the correct class and spreads $0.1$ over all classes, which discourages over-confident predictions. The optimizer is AdamW: Adam adapts the step size of each weight, so it works with little tuning, and AdamW applies weight decay directly to the weights, separately from the gradient step. We use a batch size of 128 and 30 (or 60) epochs. After each epoch we compute the validation accuracy and save the weights whenever it improves (\texttt{torch.save} of the \texttt{state\_dict}). The stopping criterion is therefore early stopping by model selection: the final model is the best-validation epoch, and all test predictions are made with these saved weights. The following components can be switched on or off and are tested in the ablation: (i) augmentation, implemented as one random affine transform per image (zoom keeping 75--100\,\% of the image, random translation, horizontal flip); (ii) regularization: weight decay $5\cdot10^{-4}$, label smoothing 0.1 and dropout 0.3; (iii) a OneCycle learning-rate schedule (warm-up, then cosine decay); (iv) test-time flip: the logits of the image and its mirror image are averaged. On the GPU we train in mixed precision (float16), which halves the training time.
+\textbf{Training.} All CNNs use the cross-entropy loss, the standard choice for single-label classification: it is the negative log-likelihood of the softmax output, so minimizing it pushes up the probability of the correct class. Label smoothing replaces the one-hot target by $0.9$ on the correct class and spreads $0.1$ over all classes, which discourages over-confident predictions. The optimizer is AdamW: Adam adapts the step size of each weight, so it works with little tuning, and AdamW applies weight decay directly to the weights. The learning rate follows a OneCycle schedule (warm-up, then cosine decay to almost zero). After each epoch we compute the validation accuracy and save the weights whenever it improves (\texttt{torch.save} of the \texttt{state\_dict}); the final model is the best-validation epoch (early stopping by model selection), and all test predictions are made with these saved weights. On the GPU we train in mixed precision (float16), which halves the training time. Test-time flip averages the logits of an image and of its mirror image.
 
-\textbf{Hyperparameter selection.} We follow a one-factor-at-a-time protocol. Starting from the 3-layer CNN trained with the baseline's settings, we add one change at a time: augmentation, regularization and schedule, width $w=64$, resolution 112, test-time flip, 60 instead of 30 epochs, and finally augmentation again if it was rejected at the first step (a change can help only once training is long and regularized). Each change is trained with seeds 0 and 1 and kept only if the mean validation accuracy improves. Finally, the learning rate is chosen among $\{3\cdot10^{-4}, 10^{-3}, 3\cdot10^{-3}\}$. The test split is used once, for the final model. The selected configuration is: width $w=64$, $64\times64$ input, dropout 0.3, weight decay $5\cdot10^{-4}$, label smoothing 0.1, OneCycle schedule with maximum learning rate $3\cdot10^{-3}$, 60 epochs, test-time flip, and no augmentation (373{,}834 parameters).
+\textbf{Hyperparameter selection.} Both stages follow the same one-factor-at-a-time protocol: starting from a working configuration, we add one change at a time, train it, and keep it only if the validation accuracy improves. For the small CNN ($64\times64$, batch 128) each setting is trained with seeds 0 and 1 for 30 epochs and we compare the means. The steps are augmentation (random zoom keeping 75--100\,\% of the image, translation, horizontal flip), regularization (weight decay $5\cdot10^{-4}$, label smoothing 0.1, dropout 0.3) with the OneCycle schedule, width $w=64$, resolution 112, test-time flip, 60 epochs, augmentation again on the final setup, and finally the learning rate in $\{3\cdot10^{-4}, 10^{-3}, 3\cdot10^{-3}\}$. The final CNN starts from 5 blocks, batch 64, dropout 0.33, weight decay 0.05, maximum learning rate $3\cdot10^{-3}$ and augmentation (random crop keeping 40--100\,\% of the area, horizontal flip, brightness, contrast and saturation changed by up to $\pm30\,\%$, all on the GPU). We then test 3 and 4 blocks, removing augmentation, label smoothing 0.1 and a learning rate of $10^{-3}$. One epoch at $224\times224$ takes about 1.5 minutes on a Colab T4, so each of these settings is trained once (seed 0) for 12 epochs, and a change is kept only if it gains more than 0.5 point, about the largest seed-to-seed difference we measured on the small CNN. The selected configuration is then trained for 40 epochs, and test-time flip is decided on validation.
 
 \subsection{Vision Transformer}
-\todo{ViT owner: patch embedding, [CLS] token, positional embedding, encoder blocks (pre-norm MHSA + MLP), head; training setup and hyperparameter selection}
+\textbf{Architecture.} A plain ViT cuts the image into $16\times16$ patches and projects each one linearly. With only 15k training images this projection learns poorly, so we replace it with a small convolutional stem~\cite{earlyconv}: four blocks of $3\times3$ convolution with stride 2, batch normalization and ReLU (3 $\rightarrow$ 32 $\rightarrow$ 64 $\rightarrow$ 128 $\rightarrow$ 256 channels), then a $1\times1$ convolution. It reduces the image by 16 in each direction, like a $16\times16$ patch, and gives the same $14\times14=196$ tokens of dimension 256. A learned [CLS] token is prepended and a fixed 2D sine-cosine position embedding~\cite{plainvit} is added, so each token knows its row and column. The encoder has 6 pre-norm blocks: LayerNorm, multi-head self-attention (4 heads of dimension 64, scaled dot-product attention $\text{softmax}(QK^\top/\sqrt{64})V$), residual connection, then LayerNorm, an MLP ($256\rightarrow1024\rightarrow256$ with GELU) and a second residual connection. A final LayerNorm and a linear layer on the [CLS] token give the 10 class scores (5.24M parameters). Attention lets every token use information from the whole image from the first layer on, but unlike convolution it has no built-in notion of locality, which must be learned from data.
+
+\textbf{Training.} Cross-entropy with label smoothing 0.1, AdamW (learning rate $3\cdot10^{-4}$, weight decay 0.05), batch 64, linear warm-up over 10 epochs then cosine decay, at most 200 epochs, keeping the best-validation weights (with early stopping after 30 epochs without improvement, but not before epoch 100). Because transformers overfit small datasets, regularization is strong: random resized crop (50--100\,\%), horizontal flip, RandAugment (2 operations, magnitude 7), random erasing ($p=0.25$), dropout 0.1, and MixUp ($\alpha=0.8$) or CutMix ($\alpha=1$) on every batch, switched off for the last 15\,\% of the epochs so the model ends on normal images. Gradients are clipped at 4.5, the 95th percentile of the gradient norms measured in a short run without clipping, so only the largest spikes are cut.
+
+\textbf{Hyperparameter selection.} A full 200-epoch run takes several hours, so the search used short runs: 20 epochs on a random 25\,\% of the training images, changing one group of settings at a time (learning rate; RandAugment magnitude and random erasing; dropout and MixUp probability). \todo{ViT owner: confirm the final choice and why; see Section~\ref{sec:res-vit}}
 
 \subsection{Analysis protocol (Task 1)}
-\textbf{Comparison beyond accuracy.} Both models are evaluated on the same held-out test split. We report per-class accuracy and confusion matrices, and a $2\times2$ contingency table counting the images that both models classify correctly, only the CNN, only the ViT, and neither. McNemar's test on the two off-diagonal counts tells whether the difference between the models is statistically significant.
+\textbf{Comparison beyond accuracy.} Both models are evaluated on the same held-out test split. We report per-class accuracy and confusion matrices, and a $2\times2$ contingency table counting the images that both models classify correctly, only the CNN, only the ViT, and neither. McNemar's test uses only the two off-diagonal counts: if the models were equally good, each would be the only correct one in half of these cases, and the exact binomial test says whether the observed split is significant.
 
-\textbf{What the models rely on.} Each image has a binary object mask, which we resize to the model's input resolution. On the test split we apply six conditions and measure overall and per-class accuracy: (i) clean; (ii) Gaussian noise ($\sigma=0.3$ on the $[0,1]$ pixel scale) on the object only; (iii) the same noise on the background only; (iv) background replaced by the mean training colour (object only); (v) object replaced by the mean colour (background only); (vi) object pasted onto the background of a random other test image, whose own object is blanked. A model that loses more accuracy under background noise than under object noise, or that stays well above chance (10\,\%) with the object removed, relies on the context around the object.
+\textbf{What the models rely on.} On the test split we apply six conditions using the object masks and measure overall and per-class accuracy: (i) clean; (ii) Gaussian noise ($\sigma=0.3$ on the $[0,1]$ pixel scale) on the object only; (iii) the same noise on the background only; (iv) background replaced by the mean training colour (object only); (v) object replaced by the mean colour (background only); (vi) object pasted onto the background of a random other test image, whose own object is blanked. A model that loses more accuracy under background noise than under object noise, or that stays well above chance (10\,\%) with the object removed, relies on the context around the object.
 
 \subsection{Task 2: pretrained features}
-We freeze three pretrained backbones, chosen because they were trained in very different ways, and use them as feature extractors: DINOv2-L with registers~\cite{dinov2} (self-supervised ViT, 304M parameters), SigLIP2 So400m~\cite{siglip2} (ViT trained on image--text pairs) and ConvNeXt-L~\cite{convnext} (CNN trained with labels on ImageNet-22k, then ImageNet-1k). Each image is embedded at $224\times224$, and the embedding is averaged with that of its horizontal flip (test-time augmentation) and $L_2$-normalized. A multinomial logistic regression is fitted per backbone, with its inverse regularization $C$ chosen on the validation split. The ensemble averages the class probabilities of a subset of the models. All seven subsets (each model alone, the three pairs, all three) are scored on the validation split and the best is kept, so the test split is never used for a choice. For the Kaggle predictions the chosen probes are refit on all labelled images; their weights, together with the names of the frozen public checkpoints, form the submitted Task~2 weights. Because RIVAL10 is drawn from ImageNet, the backbones' pretraining data may overlap with it, so these accuracies may overstate performance on truly new images; this is strongest for ConvNeXt, which saw ImageNet labels.
+We freeze three pretrained backbones, chosen because they were trained in very different ways, and use them as feature extractors: DINOv2-L with registers~\cite{dinov2} (self-supervised ViT, 304M parameters), SigLIP2 So400m~\cite{siglip2} (ViT trained on image--text pairs) and ConvNeXt-L~\cite{convnext} (CNN trained with labels on ImageNet-22k, then ImageNet-1k). Each image is embedded at $224\times224$, and the embedding is averaged with that of its horizontal flip and $L_2$-normalized. A multinomial logistic regression is fitted per backbone, with its inverse regularization $C$ chosen on the validation split. The ensemble averages the class probabilities of a subset of the models. All seven subsets are scored on the validation split and the best is kept, so the test split is never used for a choice. For the Kaggle predictions the chosen probes are refit on all labelled images; their weights, together with the names of the frozen public checkpoints, form the submitted Task~2 weights. Because RIVAL10 is drawn from ImageNet, the backbones' pretraining data may overlap with it, so these accuracies may overstate performance on truly new images.
 
-\section{Dataset}
-RIVAL10~\cite{rival10} contains images from 20 ImageNet synsets grouped into 10 classes (truck, frog, cat, plane, bird, car, equine, ship, deer, dog). The provided training set has 21{,}098 labelled $224\times224$ RGB images with a balanced class distribution (2{,}011--2{,}127 per class), and the test set has 5{,}286 unlabelled images. Each image comes with a binary object mask. We split the labelled data once into 70\,\% training, 15\,\% validation and 15\,\% test, stratified by class with a fixed seed (\texttt{split.csv}); all models use this split. Images are normalized per channel with the training-split mean and standard deviation. For the from-scratch models they are downsampled (antialiased bilinear) to $64\times64$ or $112\times112$, which we treat as a hyperparameter.
+\section{Expectations}
+These expectations were written before the final runs, from the dataset analysis and the model properties above.
+
+\textbf{E1: the deeper CNN beats the small CNN by a wide margin.} The small CNN sees $22\times22$-pixel windows of a $64\times64$ image and loses fine details (a cat's face versus a dog's); the final CNN sees whole objects at full resolution.
+
+\textbf{E2: augmentation helps the final CNN, unlike the small one.} With 2.36M parameters (6 times more) the final CNN can memorize 14.8k images, so it needs the extra variety; the small CNN lacked the capacity to benefit.
+
+\textbf{E3: the ViT needs much more training and regularization than the CNN, and does not beat it.} Convolution builds in locality and translation equivariance, so the CNN learns from few images. The ViT must learn these from 14.8k images; the convolutional stem helps, but we still expect at best a similar accuracy, and only after a far longer schedule.
+
+\textbf{E4: errors concentrate on visually close pairs} (cat/dog, truck/car, equine/deer, bird/frog) for both models, so the two models fail on many of the same images.
+
+\textbf{E5: both models use the background for classes with a typical context.} About 63\,\% of each image is background, and planes and birds appear on sky, ships on water. Because attention mixes information from the whole image from the first layer, we expect the ViT to rely on context at least as much as the CNN.
 
 \section{Results}
-\subsection{CNN ablation}
-Table~\ref{tab:ablation} lists every step of the ablation. Replacing the single large convolution by three small-kernel blocks gives the largest jump (+13.0 points), so on this dataset several small filters learn better features than one big filter. Regularization (+1.7), a wider network (+4.4) and test-time flip (+0.5) each helped. Training for 60 instead of 30 epochs gave +4.3 points: with regularization and the OneCycle schedule, the model keeps improving for longer. The learning-rate sweep (one seed each) chose $3\cdot10^{-3}$ (0.855, against 0.827 for $10^{-3}$ and 0.766 for $3\cdot10^{-4}$); batch normalization makes such a high rate stable.
+\subsection{CNN, stage 1: small CNN}\label{sec:res-cnn}
+Table~\ref{tab:ablation} lists every step. Replacing the single large convolution by three small-kernel blocks gives the largest jump (+13.0 points), so several small filters learn better features than one big filter. Regularization (+1.7), a wider network (+4.4) and test-time flip (+0.5) each helped. Training for 60 instead of 30 epochs gave +4.3 points: with regularization and the OneCycle schedule, the model keeps improving for longer. The learning-rate sweep (one seed each) chose $3\cdot10^{-3}$ (0.855, against 0.827 for $10^{-3}$ and 0.766 for $3\cdot10^{-4}$); batch normalization makes such a high rate stable.
 
-Two changes were rejected. Increasing the resolution to $112\times112$ lowered accuracy by 1.0 point. With three $3\times3$ convolutions and three poolings, each output unit sees a $22\times22$-pixel window. At $64\times64$ this covers a third of the image; at $112\times112$ only a fifth, so the network sees a smaller part of the object for the same depth. Augmentation was rejected twice: at the first step ($-2.8$ points) and again on the final setup ($-4.1$ points). Augmentation makes the training task harder. With 374k parameters and 60 epochs, the model does not have the time or capacity to benefit from it, even though the learning curves (Fig.~\ref{fig:curves}) show overfitting: training accuracy reaches 97\,\% while validation accuracy levels off at 85\,\%. A longer schedule or a deeper network would probably be needed for augmentation to pay off.
+Two changes were rejected. Increasing the resolution to $112\times112$ lowered accuracy by 1.0 point: each output unit sees a $22\times22$-pixel window, a third of a $64\times64$ image but only a fifth of a $112\times112$ one, so the network sees a smaller part of the object for the same depth. Augmentation was rejected twice ($-2.8$ and $-4.1$ points). It makes the training task harder, and with 374k parameters and 60 epochs the model does not have the capacity to benefit from it, even though it overfits (training accuracy 96\,\%, validation 85.5\,\%). Both rejections point to the same limit, too little depth and capacity, which motivated stage 2. This small CNN reaches 84.2\,\% on our test split and 0.842 on the Kaggle public leaderboard.
 
 \begin{table}[t]
 \centering
-\caption{CNN ablation: validation accuracy, mean and standard deviation over seeds 0 and 1. Each step adds one change to the best configuration so far.}
+\caption{Small CNN ($64\times64$): validation accuracy, mean and standard deviation over seeds 0 and 1. Each step adds one change to the best configuration so far.}
 \label{tab:ablation}
 \begin{tabular}{lccl}
 \toprule
@@ -66,66 +83,50 @@ Learning rate $3\cdot10^{-3}$ & 0.8550 & -- & kept (1 seed) \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[t]
+\subsection{CNN, stage 2: final CNN}
+\todo{Table of \texttt{cnn\_deep.ipynb} section 4 (step, val acc after 12 epochs, decision) and the why of each decision; check E1 and E2; learning curves figure \texttt{cnn\_deep\_curves.png}}
+
+\subsection{ViT}\label{sec:res-vit}
+Table~\ref{tab:vitsearch} summarizes the short-run search. Within each group the runs differ by at most 2.5 points and point toward weaker regularization: lower RandAugment magnitude, no erasing, MixUp on half of the batches. This is the same effect as augmentation in our small CNN: in a 20-epoch run on 25\,\% of the data, regularization only slows learning and its benefit cannot appear. \todo{ViT owner: final 200-epoch run, learning curves, check E3}
+
+\begin{table}[t]
 \centering
-\includegraphics[width=\columnwidth]{figures/cnn_curves.png}
-\caption{Learning curves of the final CNN. The gap between training and validation accuracy shows overfitting; validation accuracy stops improving as the learning rate decays to zero.}
-\label{fig:curves}
-\end{figure}
+\caption{ViT search: best validation accuracy after 20 epochs on 25\,\% of the training images, one group of settings changed at a time.}
+\label{tab:vitsearch}
+\begin{tabular}{llc}
+\toprule
+Group & Values tried (best in bold) & Best val acc \\
+\midrule
+Learning rate & $3\cdot10^{-4}$, $\mathbf{5\cdot10^{-4}}$, $10^{-3}$ & 0.749 \\
+RandAugment, erasing & mag. \textbf{5}, 7, 9; $p$ \textbf{0}, 0.25 & 0.764 \\
+Dropout, MixUp prob. & 0.05, \textbf{0.1}; \textbf{0.5}, 1.0 & 0.788 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Final models: train / validation / test}
 \begin{table}[t]
 \centering
-\caption{Final models on our train / validation / test split.}
+\caption{Final models on our train / validation / test split, and Kaggle public score.}
 \label{tab:final}
 \begin{tabular}{lccccc}
 \toprule
 Model & Params & Train & Val & Test & Kaggle \\
 \midrule
-CNN & 374k & 0.9632 & 0.8550 & 0.8417 & \todo{} \\
-ViT & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} \\
+Small CNN & 374k & 0.9632 & 0.8550 & 0.8417 & 0.8416 \\
+Final CNN & 2.36M & \todo{} & \todo{} & \todo{} & \todo{} \\
+ViT & 5.24M & \todo{} & \todo{} & \todo{} & \todo{} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The CNN reaches 84.2\,\% on our test split, close to its 85.5\,\% validation accuracy, so choosing the settings on the validation split did not make it optimistic by much. The 12-point gap to the training accuracy is the overfitting discussed above.
+\todo{interpret Table~\ref{tab:final}: gap train/val (overfitting), val vs test (selection bias), test vs Kaggle}
 
-\subsection{Beyond accuracy}
-The CNN's per-class test accuracy ranges from 78.0\,\% (dog) to 88.4\,\% (ship). Its confusion matrix (Fig.~\ref{fig:conf}) shows that most errors are between classes that look alike: cat and dog are confused in both directions (10\,\% each), truck is taken for car (8\,\%), bird for frog and equine for deer (6\,\% each). Vehicles with a distinctive shape and background (plane, ship, car) are recognized best. \todo{ViT per-class results; contingency table and McNemar test}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.85\columnwidth]{figures/cnn_confusion.png}
-\caption{CNN confusion matrix on our test split (rows normalized: each row sums to 1).}
-\label{fig:conf}
-\end{figure}
+\subsection{CNN versus ViT beyond accuracy}
+\todo{From \texttt{compare.ipynb}: contingency table, McNemar p-value, per-class accuracy of both models, shared mistakes; check E4. Confusion matrix figure of the final CNN.}
 
 \subsection{What do the models look at?}
-Table~\ref{tab:masks} shows the CNN's accuracy under the six mask conditions. The object covers 37\,\% of the pixels on average.
-
-\textbf{The background alone is informative.} With the object blanked, the CNN still reaches 31.1\,\%, three times chance (10\,\%). This comes from a few classes: plane (82.9\,\%) and bird (79.0\,\%) are most likely recognized from the sky, ship (46.5\,\%) from the water and deer (46.1\,\%) from the forest. Car, cat and dog fall to 2--4\,\%: for these the network needs the object. With the background blanked (object only), accuracy is 42.9\,\%. Plane and bird stay high, which is consistent with a uniform grey fill looking like sky to the network. Pasting the object onto another image's background gives 44.6\,\%, so a misleading background costs about 40 points.
-
-\textbf{Noise.} Gaussian noise with $\sigma=0.3$ is too strong for a model that never saw noise in training: accuracy falls to 27\,\% whether the noise is on the object or on the background. Some classes keep a high accuracy under noise (cat 90.6\,\% with background noise, plane 88.6\,\% with object noise), which suggests the model tends to predict these classes for noisy images in general, so the per-class numbers under noise should be read with care. A sweep over smaller $\sigma$ would separate the two cases better.
-
-The CNN uses the object for classes defined by their shape (car, cat, dog). For classes with a typical background (plane, bird, ship, deer), it relies heavily on that background. This shortcut explains part of its errors and would hurt on images with unusual backgrounds. \todo{same analysis for the ViT}
-
-\begin{table}[t]
-\centering
-\caption{CNN test accuracy when only the object or only the background is modified (overall and selected classes).}
-\label{tab:masks}
-\begin{tabular}{lcccccc}
-\toprule
-Condition & All & Plane & Bird & Ship & Car & Dog \\
-\midrule
-Clean & 0.842 & 0.883 & 0.859 & 0.884 & 0.878 & 0.780 \\
-Noise on object & 0.269 & 0.886 & 0.455 & 0.066 & 0.000 & 0.104 \\
-Noise on background & 0.276 & 0.117 & 0.100 & 0.270 & 0.094 & 0.538 \\
-Background blanked & 0.429 & 0.943 & 0.859 & 0.242 & 0.558 & 0.311 \\
-Object blanked & 0.311 & 0.829 & 0.790 & 0.465 & 0.016 & 0.035 \\
-Background swapped & 0.446 & 0.775 & 0.668 & 0.236 & 0.683 & 0.362 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\todo{Replace with the mask table of the final CNN (\texttt{cnn\_deep.ipynb} section 7) and of the ViT, and check E5.} For the small CNN, the object covers 37\,\% of the pixels on average. With the object blanked it still reaches 31.1\,\%, three times chance: plane (82.9\,\%) and bird (79.0\,\%) are most likely recognized from the sky, ship (46.5\,\%) from the water and deer (46.1\,\%) from the forest, while car, cat and dog fall to 2--4\,\%. Pasting the object onto another image's background gives 44.6\,\%, so a misleading background costs about 40 points. Gaussian noise with $\sigma=0.3$ is too strong for a model that never saw noise in training: accuracy falls to 27\,\% whether the noise is on the object or on the background.
 
 \subsection{Task 2}
 Table~\ref{tab:task2} shows the accuracy of every subset of probes. All backbones are above 99.6\,\% on their own. DINOv2 + ConvNeXt has the best validation accuracy (2 errors out of 3{,}165 images) and was chosen ($C=10$ and $C=3$). On our test split it makes 7 errors (99.78\,\%). The subsets differ by only 1--3 images, so they are practically equivalent. On the Kaggle leaderboard it reaches a public score of 0.99810.
@@ -150,13 +151,15 @@ All three & 0.9991 & 0.9981 \\
 \end{table}
 
 \section{Discussion and Conclusion}
-\todo{Key findings; CNN inductive bias vs ViT data hunger; future work}
+\todo{Key findings and what we learned; limitations (one seed and short runs for the final CNN search, ViT search on short runs, noise level too strong, ImageNet overlap in Task 2); future directions each linked to a finding}
 
 \section*{Statement of Contributions}
 \todo{Who did what}
 
 \begin{thebibliography}{9}
 \bibitem{rival10} M.~Moayeri, P.~Pope, Y.~Balaji, and S.~Feizi, ``A comprehensive study of image classification model sensitivity to foregrounds, backgrounds, and visual attributes,'' in \emph{Proc. CVPR}, 2022.
+\bibitem{earlyconv} T.~Xiao, M.~Singh, E.~Mintun, T.~Darrell, P.~Doll\'ar, and R.~Girshick, ``Early convolutions help transformers see better,'' in \emph{Proc. NeurIPS}, 2021.
+\bibitem{plainvit} L.~Beyer, X.~Zhai, and A.~Kolesnikov, ``Better plain ViT baselines for ImageNet-1k,'' arXiv:2205.01580, 2022.
 \bibitem{dinov2} M.~Oquab \emph{et al.}, ``DINOv2: Learning robust visual features without supervision,'' \emph{TMLR}, 2024.
 \bibitem{siglip2} M.~Tschannen \emph{et al.}, ``SigLIP 2: Multilingual vision-language encoders with improved semantic understanding, localization, and dense features,'' arXiv:2502.14786, 2025.
 \bibitem{convnext} Z.~Liu \emph{et al.}, ``A ConvNet for the 2020s,'' in \emph{Proc. CVPR}, 2022.
