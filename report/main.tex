@@ -90,7 +90,16 @@ Learning rate $3\cdot10^{-3}$ & 0.8550 & -- & kept (1 seed) \\
 \todo{Table of \texttt{cnn.ipynb} section 6 (step, val acc after 12 epochs, decision) and the why of each decision; check E1 and E2; learning curves figure \texttt{cnn\_curves.png}}
 
 \subsection{ViT}\label{sec:res-vit}
-Table~\ref{tab:vitsearch} summarizes the short-run search. Within each group the runs differ by at most 2.5 points and point toward weaker regularization: lower RandAugment magnitude, no erasing, MixUp on half of the batches. This is the same effect as augmentation in our small CNN: in a 20-epoch run on 25\,\% of the data, regularization only slows learning and its benefit cannot appear. For this reason the 200-epoch run keeps the stronger default regularization. \todo{ViT owner: final 200-epoch run, learning curves, check E3}
+Table~\ref{tab:vitsearch} summarizes the short-run search. Within each group the runs differ by at most 2.5 points and point toward weaker regularization: lower RandAugment magnitude, no erasing, MixUp on half of the batches. This is the same effect as augmentation in our small CNN: in a 20-epoch run on 25\,\% of the data, regularization only slows learning and its benefit cannot appear. For this reason the 200-epoch run keeps the stronger default regularization.
+
+Fig.~\ref{fig:vitcurves} shows the final run. Validation accuracy climbs fast for 25 epochs (0.36 to 0.83), then slowly: it is 0.922 at epoch 100 and peaks at 0.943 at epoch 125, so the long schedule was needed, and the last 25 useful epochs still added 2.2 points. Early stopping ended the run at epoch 155, after 30 epochs without improvement. On clean training images the accuracy reaches 0.99 while validation stays at 0.94: this 5-point gap is the overfitting left despite MixUp, CutMix and RandAugment. The training loss stays high (1.13) because the targets are mixed and smoothed, so it cannot approach zero and is no guide for model selection; we select on validation accuracy. Because the run stopped at epoch 155, the planned final phase without MixUp (from epoch 170) never happened and the learning rate had not reached zero; a schedule matched to the real length would end on clean images at a near-zero learning rate.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/vit_curves.png}
+\caption{ViT final run. Left: accuracy on 2{,}000 clean training images and on the validation split; the dotted line marks the best validation epoch (125), whose weights are kept. Right: training loss (cross-entropy with label smoothing on MixUp/CutMix targets).}
+\label{fig:vitcurves}
+\end{figure}
 
 \begin{table}[t]
 \centering
@@ -118,7 +127,7 @@ Model & Params & Train & Val & Test & Kaggle \\
 \midrule
 Small CNN & 374k & 0.9632 & 0.8550 & 0.8417 & 0.8416 \\
 Final CNN & 2.36M & \todo{} & \todo{} & \todo{} & \todo{} \\
-ViT & 5.24M & \todo{} & \todo{} & \todo{} & \todo{} \\
+ViT & 5.24M & 0.9919 & 0.9438 & 0.9378 & 0.9356 \\
 \bottomrule
 \end{tabular}
 \end{table}
