@@ -1,0 +1,19 @@
+{
+  "lr": 0.0005,
+  "ra_magnitude": 5,
+  "ra_num_ops": 2,
+  "erasing_p": 0.0,
+  "dropout": 0.1,
+  "mixup_prob": 0.5,
+  "mixup_off_frac": 0.15,
+  "label_smoothing": 0.1,
+  "weight_decay": 0.05,
+  "hidden_size": 256,
+  "num_hidden_layers": 6,
+  "max_grad_norm": 6.094783139228814,
+  "stem": "conv",
+  "pos_emb": "sincos2d",
+  "_source": "grid search Colab (T4), 20 epochs sur 25 % du train ; max_grad_norm = 95e percentile",
+  "_best_val_acc_run1": 0.9251,
+  "_run1_stopped_at_epoch": 74
+}
