@@ -84,7 +84,7 @@ Learning rate $3\cdot10^{-3}$ & 0.8550 & -- & kept (1 seed) \\
 \end{table}
 
 \subsection{CNN, stage 2: final CNN}
-\todo{Table of \texttt{cnn\_deep.ipynb} section 4 (step, val acc after 12 epochs, decision) and the why of each decision; check E1 and E2; learning curves figure \texttt{cnn\_deep\_curves.png}}
+\todo{Table of \texttt{cnn.ipynb} section 6 (step, val acc after 12 epochs, decision) and the why of each decision; check E1 and E2; learning curves figure \texttt{cnn\_curves.png}}
 
 \subsection{ViT}\label{sec:res-vit}
 Table~\ref{tab:vitsearch} summarizes the short-run search. Within each group the runs differ by at most 2.5 points and point toward weaker regularization: lower RandAugment magnitude, no erasing, MixUp on half of the batches. This is the same effect as augmentation in our small CNN: in a 20-epoch run on 25\,\% of the data, regularization only slows learning and its benefit cannot appear. \todo{ViT owner: final 200-epoch run, learning curves, check E3}
@@ -126,7 +126,7 @@ ViT & 5.24M & \todo{} & \todo{} & \todo{} & \todo{} \\
 \todo{From \texttt{compare.ipynb}: contingency table, McNemar p-value, per-class accuracy of both models, shared mistakes; check E4. Confusion matrix figure of the final CNN.}
 
 \subsection{What do the models look at?}
-\todo{Replace with the mask table of the final CNN (\texttt{cnn\_deep.ipynb} section 7) and of the ViT, and check E5.} For the small CNN, the object covers 37\,\% of the pixels on average. With the object blanked it still reaches 31.1\,\%, three times chance: plane (82.9\,\%) and bird (79.0\,\%) are most likely recognized from the sky, ship (46.5\,\%) from the water and deer (46.1\,\%) from the forest, while car, cat and dog fall to 2--4\,\%. Pasting the object onto another image's background gives 44.6\,\%, so a misleading background costs about 40 points. Gaussian noise with $\sigma=0.3$ is too strong for a model that never saw noise in training: accuracy falls to 27\,\% whether the noise is on the object or on the background.
+\todo{Replace with the mask table of the final CNN (\texttt{cnn.ipynb} section 9) and of the ViT, and check E5.} For the small CNN, the object covers 37\,\% of the pixels on average. With the object blanked it still reaches 31.1\,\%, three times chance: plane (82.9\,\%) and bird (79.0\,\%) are most likely recognized from the sky, ship (46.5\,\%) from the water and deer (46.1\,\%) from the forest, while car, cat and dog fall to 2--4\,\%. Pasting the object onto another image's background gives 44.6\,\%, so a misleading background costs about 40 points. Gaussian noise with $\sigma=0.3$ is too strong for a model that never saw noise in training: accuracy falls to 27\,\% whether the noise is on the object or on the background.
 
 \subsection{Task 2}
 Table~\ref{tab:task2} shows the accuracy of every subset of probes. All backbones are above 99.6\,\% on their own. DINOv2 + ConvNeXt has the best validation accuracy (2 errors out of 3{,}165 images) and was chosen ($C=10$ and $C=3$). On our test split it makes 7 errors (99.78\,\%). The subsets differ by only 1--3 images, so they are practically equivalent. On the Kaggle leaderboard it reaches a public score of 0.99810.
