@@ -87,7 +87,16 @@ Learning rate $3\cdot10^{-3}$ & 0.8550 & -- & kept (1 seed) \\
 \end{table}
 
 \subsection{CNN, stage 2: final CNN}
-\todo{Table of \texttt{cnn.ipynb} section 6 (step, val acc after 12 epochs, decision) and the why of each decision; check E1 and E2; learning curves figure \texttt{cnn\_curves.png}}
+\todo{Table of \texttt{cnn.ipynb} section 6 (step, val acc after 12 epochs, decision) and the why of each decision; check E1 and E2}
+
+Fig.~\ref{fig:cnncurves} shows the final 40-epoch training. For the first 25 epochs the validation accuracy jumps by up to 30 points from one epoch to the next: the OneCycle learning rate is near its maximum ($3\cdot10^{-3}$), so each epoch moves the weights a lot, and the batch-normalization averages used at evaluation lag behind. As the learning rate decays (epochs 28--40) the curve becomes smooth and settles at about 0.935. The training accuracy on augmented images reaches 1.00 and the training loss goes to almost zero, so the network ends up fitting every training image, even with augmentation. The validation loss, however, does not rise at the end (it stays at about 0.24), so this memorization does not hurt the validation images: the weights kept are those of the best validation epoch, near the end of training.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/cnn_curves.png}
+\caption{Final CNN, 40 epochs on our training split. Left: cross-entropy loss; right: accuracy (fraction of correct images). Training values are measured on the augmented images seen during the epoch, validation values on clean images.}
+\label{fig:cnncurves}
+\end{figure}
 
 \subsection{ViT}\label{sec:res-vit}
 Table~\ref{tab:vitsearch} summarizes the short-run search. Within each group the runs differ by at most 2.5 points and point toward weaker regularization: lower RandAugment magnitude, no erasing, MixUp on half of the batches. This is the same effect as augmentation in our small CNN: in a 20-epoch run on 25\,\% of the data, regularization only slows learning and its benefit cannot appear. For this reason the 200-epoch run keeps the stronger default regularization.
@@ -175,7 +184,14 @@ frog & \textbf{0.975} & 0.947 & 13 & 4 \\
 \end{tabular}
 \end{table}
 
-The errors partly support E4. The most frequent confusions are the same for both models: truck and car (10 and 9 images for the CNN, 8 and 7 for the ViT), equine taken for deer (6 and 8) and truck taken for ship (5 and 5). Cat/dog and bird/frog are not among the main confusions, so E4 holds for vehicles and large animals only. The 92 images that both models get wrong are mostly the same hard cases: on 68\,\% of them both predict the same wrong class, which points to ambiguous images (a pickup seen from the front, a horse in a field) more than to a weakness of one architecture. Since 195 images are classified correctly by only one model, the two are complementary: an ideal choice between them would reach 97.1\,\%, so averaging their predictions is a natural next step.
+The errors support E4. Over all test errors, the most frequent confusions are the same for both models (Fig.~\ref{fig:cnnconf} for the CNN): dog taken for cat (16 images each), truck and car in both directions (29 images for each model), cat taken for dog (8 and 9) and equine taken for deer (9 each). Bird/frog is only a minor confusion, for the ViT (7 frogs taken for birds). The 92 images that both models get wrong are mostly the same hard cases: on 68\,\% of them both predict the same wrong class, which points to ambiguous images (a pickup seen from the front, a horse in a field) more than to a weakness of one architecture. Since 195 images are classified correctly by only one model, the two are complementary: an ideal choice between them would reach 97.1\,\%, so averaging their predictions is a natural next step.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/cnn_confusion.png}
+\caption{Confusion matrix of the final CNN on our test split. Rows are the true classes and sum to 1; each cell is the fraction of that class predicted as the column class.}
+\label{fig:cnnconf}
+\end{figure}
 
 \subsection{What do the models look at?}
 \todo{Replace with the mask table of the final CNN (\texttt{cnn.ipynb} section 9) and of the ViT, and check E5.} For the small CNN, the object covers 37\,\% of the pixels on average. With the object blanked it still reaches 31.1\,\%, three times chance: plane (82.9\,\%) and bird (79.0\,\%) are most likely recognized from the sky, ship (46.5\,\%) from the water and deer (46.1\,\%) from the forest, while car, cat and dog fall to 2--4\,\%. Pasting the object onto another image's background gives 44.6\,\%, so a misleading background costs about 40 points. Gaussian noise with $\sigma=0.3$ is too strong for a model that never saw noise in training: accuracy falls to 27\,\% whether the noise is on the object or on the background.
