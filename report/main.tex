@@ -126,7 +126,7 @@ Dropout, MixUp prob. & 0.05, \textbf{0.1}; \textbf{0.5}, 1.0 & 0.788 \\
 Model & Params & Train & Val & Test & Kaggle \\
 \midrule
 Small CNN & 374k & 0.9632 & 0.8550 & 0.8417 & 0.8416 \\
-Final CNN & 2.36M & \todo{} & \todo{} & \todo{} & \todo{} \\
+Final CNN & 2.36M & \todo{} & \todo{} & 0.9425 & \todo{} \\
 ViT & 5.24M & 0.9919 & 0.9438 & 0.9378 & 0.9356 \\
 \bottomrule
 \end{tabular}
@@ -135,7 +135,47 @@ ViT & 5.24M & 0.9919 & 0.9438 & 0.9378 & 0.9356 \\
 \todo{interpret Table~\ref{tab:final}: gap train/val (overfitting), val vs test (selection bias), test vs Kaggle}
 
 \subsection{CNN versus ViT beyond accuracy}
-\todo{From \texttt{compare.ipynb}: contingency table, McNemar p-value, per-class accuracy of both models, shared mistakes; check E4. Confusion matrix figure of the final CNN.}
+On the 3{,}165 test images the CNN reaches 0.9425 and the ViT 0.9378. Table~\ref{tab:contingency} shows that this 0.5-point gap is not meaningful: 105 images are classified correctly only by the CNN and 90 only by the ViT, and McNemar's exact test on these two counts gives $p=0.32$. The two models are statistically tied, which meets E3: the ViT does not beat the CNN, although it has twice as many parameters and needed 155 epochs against 40.
+
+\begin{table}[t]
+\centering
+\caption{Contingency table of the final CNN and the ViT on our test split (number of images).}
+\label{tab:contingency}
+\begin{tabular}{lcc}
+\toprule
+ & ViT right & ViT wrong \\
+\midrule
+CNN right & 2{,}878 & 105 \\
+CNN wrong & 90 & 92 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Per class (Table~\ref{tab:perclass}), the ViT is clearly better on bird (0.984 against 0.937, 17 images against 2), while the CNN is better on deer and frog (about 3 points each) and slightly on cat and car. A bird is a small object whose shape can be anywhere in the image, and attention can relate distant parts of it from the first layer; deer and frog are recognized from texture (fur pattern, skin, foliage), which convolutions capture well. Dog is the weakest class for both models (0.887 and 0.881).
+
+\begin{table}[t]
+\centering
+\caption{Per-class test accuracy, and the number of test images that only one model classifies correctly.}
+\label{tab:perclass}
+\begin{tabular}{lcccc}
+\toprule
+Class & CNN & ViT & Only CNN & Only ViT \\
+\midrule
+dog & 0.887 & 0.881 & 21 & 19 \\
+truck & 0.921 & 0.921 & 8 & 8 \\
+equine & 0.934 & 0.937 & 6 & 7 \\
+bird & 0.937 & \textbf{0.984} & 2 & 17 \\
+cat & 0.944 & 0.928 & 17 & 12 \\
+car & 0.947 & 0.931 & 10 & 5 \\
+plane & 0.949 & 0.949 & 7 & 7 \\
+ship & 0.956 & 0.956 & 9 & 9 \\
+deer & \textbf{0.975} & 0.943 & 12 & 2 \\
+frog & \textbf{0.975} & 0.947 & 13 & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The errors partly support E4. The most frequent confusions are the same for both models: truck and car (10 and 9 images for the CNN, 8 and 7 for the ViT), equine taken for deer (6 and 8) and truck taken for ship (5 and 5). Cat/dog and bird/frog are not among the main confusions, so E4 holds for vehicles and large animals only. The 92 images that both models get wrong are mostly the same hard cases: on 68\,\% of them both predict the same wrong class, which points to ambiguous images (a pickup seen from the front, a horse in a field) more than to a weakness of one architecture. Since 195 images are classified correctly by only one model, the two are complementary: an ideal choice between them would reach 97.1\,\%, so averaging their predictions is a natural next step.
 
 \subsection{What do the models look at?}
 \todo{Replace with the mask table of the final CNN (\texttt{cnn.ipynb} section 9) and of the ViT, and check E5.} For the small CNN, the object covers 37\,\% of the pixels on average. With the object blanked it still reaches 31.1\,\%, three times chance: plane (82.9\,\%) and bird (79.0\,\%) are most likely recognized from the sky, ship (46.5\,\%) from the water and deer (46.1\,\%) from the forest, while car, cat and dog fall to 2--4\,\%. Pasting the object onto another image's background gives 44.6\,\%, so a misleading background costs about 40 points. Gaussian noise with $\sigma=0.3$ is too strong for a model that never saw noise in training: accuracy falls to 27\,\% whether the noise is on the object or on the background.
