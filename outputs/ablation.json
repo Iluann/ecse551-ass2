@@ -18,5 +18,11 @@
  "{\"aug\": true, \"drop\": 0.3, \"epochs\": 60, \"lr\": 0.001, \"model\": \"cnn\", \"res\": 64, \"sched\": true, \"seed\": 0, \"smooth\": 0.1, \"tta\": true, \"wd\": 0.0005, \"width\": 64}": 0.7797788381576538,
  "{\"aug\": true, \"drop\": 0.3, \"epochs\": 60, \"lr\": 0.001, \"model\": \"cnn\", \"res\": 64, \"sched\": true, \"seed\": 1, \"smooth\": 0.1, \"tta\": true, \"wd\": 0.0005, \"width\": 64}": 0.7879936695098877,
  "{\"aug\": false, \"drop\": 0.3, \"epochs\": 60, \"lr\": 0.0003, \"model\": \"cnn\", \"res\": 64, \"sched\": true, \"seed\": 0, \"smooth\": 0.1, \"tta\": true, \"wd\": 0.0005, \"width\": 64}": 0.7661927342414856,
- "{\"aug\": false, \"drop\": 0.3, \"epochs\": 60, \"lr\": 0.003, \"model\": \"cnn\", \"res\": 64, \"sched\": true, \"seed\": 0, \"smooth\": 0.1, \"tta\": true, \"wd\": 0.0005, \"width\": 64}": 0.8549762964248657
+ "{\"aug\": false, \"drop\": 0.3, \"epochs\": 60, \"lr\": 0.003, \"model\": \"cnn\", \"res\": 64, \"sched\": true, \"seed\": 0, \"smooth\": 0.1, \"tta\": true, \"wd\": 0.0005, \"width\": 64}": 0.8549762964248657,
+ "{\"aug\": \"strong\", \"blocks\": 5, \"drop\": 0.33, \"epochs\": 12, \"lr\": 0.003, \"model\": \"deep\", \"res\": 224, \"sched\": true, \"seed\": 0, \"smooth\": 0.0, \"tta\": false, \"wd\": 0.05}": 0.8872038125991821,
+ "{\"aug\": \"strong\", \"blocks\": 3, \"drop\": 0.33, \"epochs\": 12, \"lr\": 0.003, \"model\": \"deep\", \"res\": 224, \"sched\": true, \"seed\": 0, \"smooth\": 0.0, \"tta\": false, \"wd\": 0.05}": 0.7788309454917908,
+ "{\"aug\": \"strong\", \"blocks\": 4, \"drop\": 0.33, \"epochs\": 12, \"lr\": 0.003, \"model\": \"deep\", \"res\": 224, \"sched\": true, \"seed\": 0, \"smooth\": 0.0, \"tta\": false, \"wd\": 0.05}": 0.8587677478790283,
+ "{\"aug\": false, \"blocks\": 5, \"drop\": 0.33, \"epochs\": 12, \"lr\": 0.003, \"model\": \"deep\", \"res\": 224, \"sched\": true, \"seed\": 0, \"smooth\": 0.0, \"tta\": false, \"wd\": 0.05}": 0.9026856422424316,
+ "{\"aug\": false, \"blocks\": 5, \"drop\": 0.33, \"epochs\": 12, \"lr\": 0.003, \"model\": \"deep\", \"res\": 224, \"sched\": true, \"seed\": 0, \"smooth\": 0.1, \"tta\": false, \"wd\": 0.05}": 0.9067930579185486,
+ "{\"aug\": false, \"blocks\": 5, \"drop\": 0.33, \"epochs\": 12, \"lr\": 0.001, \"model\": \"deep\", \"res\": 224, \"sched\": true, \"seed\": 0, \"smooth\": 0.0, \"tta\": false, \"wd\": 0.05}": 0.9042654037475586
 }

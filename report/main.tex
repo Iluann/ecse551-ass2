@@ -25,7 +25,7 @@ RIVAL10~\cite{rival10} contains images from 20 ImageNet synsets grouped into 10 
 
 \textbf{Training.} All CNNs use the cross-entropy loss, the standard choice for single-label classification: it is the negative log-likelihood of the softmax output, so minimizing it pushes up the probability of the correct class. Label smoothing replaces the one-hot target by $0.9$ on the correct class and spreads $0.1$ over all classes, which discourages over-confident predictions. The optimizer is AdamW: Adam adapts the step size of each weight, so it works with little tuning, and AdamW applies weight decay directly to the weights. The learning rate follows a OneCycle schedule (warm-up, then cosine decay to almost zero). After each epoch we compute the validation accuracy and save the weights whenever it improves (\texttt{torch.save} of the \texttt{state\_dict}); the final model is the best-validation epoch (early stopping by model selection), and all test predictions are made with these saved weights. On the GPU we train in mixed precision (float16), which halves the training time. Test-time flip averages the logits of an image and of its mirror image.
 
-\textbf{Hyperparameter selection.} Both stages follow the same one-factor-at-a-time protocol: starting from a working configuration, we add one change at a time, train it, and keep it only if the validation accuracy improves. For the small CNN ($64\times64$, batch 128) each setting is trained with seeds 0 and 1 for 30 epochs and we compare the means. The steps are augmentation (random zoom keeping 75--100\,\% of the image, translation, horizontal flip), regularization (weight decay $5\cdot10^{-4}$, label smoothing 0.1, dropout 0.3) with the OneCycle schedule, width $w=64$, resolution 112, test-time flip, 60 epochs, augmentation again on the final setup, and finally the learning rate in $\{3\cdot10^{-4}, 10^{-3}, 3\cdot10^{-3}\}$. The final CNN starts from 5 blocks, batch 64, dropout 0.33, weight decay 0.05, maximum learning rate $3\cdot10^{-3}$ and augmentation (random crop keeping 40--100\,\% of the area, horizontal flip, brightness, contrast and saturation changed by up to $\pm30\,\%$, all on the GPU). We then test 3 and 4 blocks, removing augmentation, label smoothing 0.1 and a learning rate of $10^{-3}$. One epoch at $224\times224$ takes about 1.5 minutes on a Colab T4, so each of these settings is trained once (seed 0) for 12 epochs, and a change is kept only if it gains more than 0.5 point, about the largest seed-to-seed difference we measured on the small CNN. The selected configuration is then trained for 40 epochs, and test-time flip is decided on validation.
+\textbf{Hyperparameter selection.} Both stages follow the same one-factor-at-a-time protocol: starting from a working configuration, we add one change at a time, train it, and keep it only if the validation accuracy improves. For the small CNN ($64\times64$, batch 128) each setting is trained with seeds 0 and 1 for 30 epochs and we compare the means. The steps are augmentation (random zoom keeping 75--100\,\% of the image, translation, horizontal flip), regularization (weight decay $5\cdot10^{-4}$, label smoothing 0.1, dropout 0.3) with the OneCycle schedule, width $w=64$, resolution 112, test-time flip, 60 epochs, augmentation again on the final setup, and finally the learning rate in $\{3\cdot10^{-4}, 10^{-3}, 3\cdot10^{-3}\}$. The final CNN starts from 5 blocks, batch 64, dropout 0.33, weight decay 0.05, maximum learning rate $3\cdot10^{-3}$ and augmentation (random crop keeping 40--100\,\% of the area, horizontal flip, brightness, contrast and saturation changed by up to $\pm30\,\%$, all on the GPU). We then test 3 and 4 blocks, removing augmentation, label smoothing 0.1 and a learning rate of $10^{-3}$. One epoch at $224\times224$ takes about 40 seconds on a Colab T4 (55 with augmentation), so each of these settings is trained once (seed 0) for 12 epochs, and a change is kept only if it gains more than 0.5 point, about the largest seed-to-seed difference we measured on the small CNN. The selected configuration is then trained for 40 epochs, and test-time flip is decided on validation.
 
 \subsection{Vision Transformer}
 \textbf{Architecture.} A plain ViT cuts the image into $16\times16$ patches and projects each one linearly. With only 15k training images this projection learns poorly, so we replace it with a small convolutional stem~\cite{earlyconv}: four blocks of $3\times3$ convolution with stride 2, batch normalization and ReLU (3 $\rightarrow$ 32 $\rightarrow$ 64 $\rightarrow$ 128 $\rightarrow$ 256 channels), then a $1\times1$ convolution. It reduces the image by 16 in each direction, like a $16\times16$ patch, and gives the same $14\times14=196$ tokens of dimension 256. A learned [CLS] token is prepended and a fixed 2D sine-cosine position embedding~\cite{plainvit} is added, so each token knows its row and column. The encoder has 6 pre-norm blocks: LayerNorm, multi-head self-attention (4 heads of dimension 64, scaled dot-product attention $\text{softmax}(QK^\top/\sqrt{64})V$), residual connection, then LayerNorm, an MLP ($256\rightarrow1024\rightarrow256$ with GELU) and a second residual connection. A final LayerNorm and a linear layer on the [CLS] token give the 10 class scores (5.24M parameters). We use 6 blocks instead of the suggested 4 because the ViT has no built-in image prior, and the extra depth costs little next to the 196-token attention. Attention lets every token use information from the whole image from the first layer on, but unlike convolution it has no built-in notion of locality, which must be learned from data.
@@ -62,7 +62,7 @@ These expectations were written before the final runs, from the dataset analysis
 \subsection{CNN, stage 1: small CNN}\label{sec:res-cnn}
 Table~\ref{tab:ablation} lists every step. Replacing the single large convolution by three small-kernel blocks gives the largest jump (+13.0 points), so several small filters learn better features than one big filter. Regularization (+1.7), a wider network (+4.4) and test-time flip (+0.5) each helped. Training for 60 instead of 30 epochs gave +4.3 points: with regularization and the OneCycle schedule, the model keeps improving for longer. The learning-rate sweep (one seed each) chose $3\cdot10^{-3}$ (0.855, against 0.827 for $10^{-3}$ and 0.766 for $3\cdot10^{-4}$); batch normalization makes such a high rate stable.
 
-Two changes were rejected. Increasing the resolution to $112\times112$ lowered accuracy by 1.0 point: each output unit sees a $22\times22$-pixel window, a third of a $64\times64$ image but only a fifth of a $112\times112$ one, so the network sees a smaller part of the object for the same depth. Augmentation was rejected twice ($-2.8$ and $-4.1$ points). It makes the training task harder, and with 374k parameters and 60 epochs the model does not have the capacity to benefit from it, even though it overfits (training accuracy 96\,\%, validation 85.5\,\%). Both rejections point to the same limit, too little depth and capacity, which motivated stage 2. This small CNN reaches 84.2\,\% on our test split and 0.842 on the Kaggle public leaderboard.
+Two changes were rejected. Increasing the resolution to $112\times112$ lowered accuracy by 1.0 point: each output unit sees a $22\times22$-pixel window, a third of a $64\times64$ image but only a fifth of a $112\times112$ one, so the network sees a smaller part of the object for the same depth. Augmentation was rejected twice ($-2.8$ and $-4.1$ points). It makes the training task harder, and with 374k parameters and 60 epochs the model does not have the capacity to benefit from it, even though it overfits (training accuracy 96\,\%, validation 85.5\,\%). Both rejections point to the same limit, too little depth and capacity, which motivated stage 2. Trained once more with these settings, the small CNN reaches 84.6\,\% on our test split (an earlier run of the same settings scored 0.842 on the Kaggle public leaderboard).
 
 \begin{table}[t]
 \centering
@@ -87,14 +87,32 @@ Learning rate $3\cdot10^{-3}$ & 0.8550 & -- & kept (1 seed) \\
 \end{table}
 
 \subsection{CNN, stage 2: final CNN}
-\todo{Table of \texttt{cnn.ipynb} section 6 (step, val acc after 12 epochs, decision) and the why of each decision; check E1 and E2}
+Table~\ref{tab:stage2} lists the stage 2 steps. Depth matters most: with the same widths, 3 blocks reach 0.779 and 4 blocks 0.859, against 0.887 for 5 blocks. Each block doubles the receptive field (about 36, 76 and 156 pixels), and only 5 blocks let one output unit see a whole object, which is the limit stage 1 pointed to. Removing augmentation was kept (+1.6 points): in 12 epochs the augmented model is still learning (training accuracy 0.86 against 0.96 without augmentation), so augmentation only slows it down, the same effect as in stage 1 and in the ViT search. Label smoothing gained 0.4 point, below our 0.5-point threshold, so it was not kept, and a learning rate of $10^{-3}$ was slightly worse than $3\cdot10^{-3}$. E1 is met: the final CNN reaches 0.9425 on our test split against 0.8455 for the small CNN (+9.7 points). E2 is not met by this screen: augmentation hurt after 12 epochs. Longer runs suggest the screen was too short to measure it. The final model without augmentation fits 100\,\% of its training images from epoch 31 on and then stops improving (Fig.~\ref{fig:cnncurves}), and the same 5-block CNN trained with augmentation for 50 epochs on 90\,\% of the images scores 0.955 on Kaggle, against 0.949 for our model trained without augmentation on all images (Section~\ref{sec:final}).
 
-Fig.~\ref{fig:cnncurves} shows the final 40-epoch training. For the first 25 epochs the validation accuracy jumps by up to 30 points from one epoch to the next: the OneCycle learning rate is near its maximum ($3\cdot10^{-3}$), so each epoch moves the weights a lot, and the batch-normalization averages used at evaluation lag behind. As the learning rate decays (epochs 28--40) the curve becomes smooth and settles at about 0.935. The training accuracy on augmented images reaches 1.00 and the training loss goes to almost zero, so the network ends up fitting every training image, even with augmentation. The validation loss, however, does not rise at the end (it stays at about 0.24), so this memorization does not hurt the validation images: the weights kept are those of the best validation epoch, near the end of training.
+\begin{table}[t]
+\centering
+\caption{Final CNN ($224\times224$): validation accuracy after 12 epochs (seed 0). Each step changes one setting of the best configuration so far; a change is kept if it gains more than 0.5 point.}
+\label{tab:stage2}
+\begin{tabular}{lcl}
+\toprule
+Step & Val acc & Decision \\
+\midrule
+5 blocks, augmentation & 0.8872 & start \\
+3 blocks & 0.7788 & rejected \\
+4 blocks & 0.8588 & rejected \\
+No augmentation & 0.9027 & kept \\
++ label smoothing 0.1 & 0.9068 & rejected ($+0.4$) \\
+Learning rate $10^{-3}$ & 0.9043 & rejected \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:cnncurves} shows the final 40-epoch training of the selected configuration. For the first 25 epochs the validation accuracy jumps by up to 30 points from one epoch to the next: the OneCycle learning rate is near its maximum ($3\cdot10^{-3}$), so each epoch moves the weights a lot, and the batch-normalization averages used at evaluation lag behind. As the learning rate decays the curve becomes smooth and settles at about 0.934, with the best epoch at 36 (0.9346). The training accuracy reaches 1.00 at epoch 31: without augmentation the network memorizes its training images, and from then on it has nothing left to learn from them. Test-time flip raises the validation accuracy from 0.9346 to 0.9415 and was kept.
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\columnwidth]{figures/cnn_curves.png}
-\caption{Final CNN, 40 epochs on our training split. Left: cross-entropy loss; right: accuracy (fraction of correct images). Training values are measured on the augmented images seen during the epoch, validation values on clean images.}
+\includegraphics[width=0.9\columnwidth]{figures/cnn_curves.png}
+\caption{Final CNN, 40 epochs on our training split, without augmentation: accuracy on the training images of each epoch and on the validation split. The weights of the best validation epoch (36) are kept.}
 \label{fig:cnncurves}
 \end{figure}
 
@@ -125,23 +143,23 @@ Dropout, MixUp prob. & 0.05, \textbf{0.1}; \textbf{0.5}, 1.0 & 0.788 \\
 \end{tabular}
 \end{table}
 
-\subsection{Final models: train / validation / test}
+\subsection{Final models: train / validation / test}\label{sec:final}
 \begin{table}[t]
 \centering
-\caption{Final models on our train / validation / test split, and Kaggle public score.}
+\caption{Final models trained on our split: accuracy on train / validation / test, and Kaggle public score. $^*$Earlier run with the same settings.}
 \label{tab:final}
 \begin{tabular}{lccccc}
 \toprule
 Model & Params & Train & Val & Test & Kaggle \\
 \midrule
-Small CNN & 374k & 0.9632 & 0.8550 & 0.8417 & 0.8416 \\
-Final CNN & 2.36M & \todo{} & \todo{} & 0.9425 & \todo{} \\
+Small CNN & 374k & 0.9650 & 0.8553 & 0.8455 & 0.842$^*$ \\
+Final CNN & 2.36M & 0.9995 & 0.9415 & 0.9425 & \todo{} \\
 ViT & 5.24M & 0.9919 & 0.9438 & 0.9378 & 0.9356 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\todo{interpret Table~\ref{tab:final}: gap train/val (overfitting), val vs test (selection bias), test vs Kaggle}
+Both models fit their training images almost perfectly (Table~\ref{tab:final}) and lose 5 to 6 points on validation, the overfitting left after regularization. Validation and test agree within 0.6 point for both, so choosing settings on the validation split did not inflate the results, and the ViT's Kaggle score (0.936) is within 0.3 point of its test accuracy, so our test split is a good stand-in for Kaggle. For the Kaggle competition we also trained each model on more images. The final CNN settings trained on all 21{,}098 labelled images score 0.949, and the ViT settings trained on all images for a fixed 80 epochs score \todo{vit\_full score}. Earlier runs on a 90/10 split, without a test part, scored 0.955 (5-block CNN with augmentation, 50 epochs) and 0.968 (ViT, 200 epochs). More training images help both models, and the ViT gains the most (+3.2 points from 14.8k to 19k images, although its runs also differ in length), as expected for a model with weaker built-in assumptions.
 
 \subsection{CNN versus ViT beyond accuracy}
 On the 3{,}165 test images the CNN reaches 0.9425 and the ViT 0.9378. Table~\ref{tab:contingency} shows that this 0.5-point gap is not meaningful: 105 images are classified correctly only by the CNN and 90 only by the ViT, and McNemar's exact test on these two counts gives $p=0.32$. The two models are statistically tied, which meets E3: the ViT does not beat the CNN, although it has twice as many parameters and needed 155 epochs against 40.
@@ -194,7 +212,25 @@ The errors support E4. Over all test errors, the most frequent confusions are th
 \end{figure}
 
 \subsection{What do the models look at?}
-\todo{Replace with the mask table of the final CNN (\texttt{cnn.ipynb} section 9) and of the ViT, and check E5.} For the small CNN, the object covers 37\,\% of the pixels on average. With the object blanked it still reaches 31.1\,\%, three times chance: plane (82.9\,\%) and bird (79.0\,\%) are most likely recognized from the sky, ship (46.5\,\%) from the water and deer (46.1\,\%) from the forest, while car, cat and dog fall to 2--4\,\%. Pasting the object onto another image's background gives 44.6\,\%, so a misleading background costs about 40 points. Gaussian noise with $\sigma=0.3$ is too strong for a model that never saw noise in training: accuracy falls to 27\,\% whether the noise is on the object or on the background.
+Table~\ref{tab:masks} gives the accuracy of both models under the six mask conditions. Both models lose far more when noise covers the object than when the same noise covers the background (CNN 0.41 against 0.80, ViT 0.56 against 0.86), so both base their decisions mainly on the object. The CNN is more sensitive to noise in general; unlike the ViT, it was trained without any augmentation, while RandAugment and random erasing exposed the ViT to corrupted images. The other three conditions show that the ViT relies more on context than the CNN, as E5 expected. With the background blanked the CNN keeps 0.84 but the ViT falls to 0.71; with only the background left the ViT still reaches 0.42 (CNN 0.37); and a background taken from another image costs the ViT 20 points against 15 for the CNN. Context matters most for the classes with a typical scene, for both models: with the object blanked, plane (0.71 and 0.76), bird (0.66 and 0.79) and ship (0.69 and 0.71) stay far above chance, recognized from sky and water, while car (0.04 and 0.16) and dog (0.07 and 0.09) collapse. Deer depends on the forest: with its background blanked it falls to 0.64 for the CNN and 0.23 for the ViT. For the CNN, birds even survive noise on the object (0.90) but not noise on the background (0.44), so its bird decisions rest largely on the scene around the bird.
+
+\begin{table}[t]
+\centering
+\caption{Test accuracy under the mask conditions (Gaussian noise $\sigma=0.3$ on the $[0,1]$ pixel scale; chance is 0.10).}
+\label{tab:masks}
+\begin{tabular}{lcc}
+\toprule
+Condition & CNN & ViT \\
+\midrule
+Clean & 0.942 & 0.938 \\
+Noise on object & 0.408 & 0.555 \\
+Noise on background & 0.802 & 0.858 \\
+Background blanked (object only) & 0.837 & 0.710 \\
+Object blanked (background only) & 0.374 & 0.418 \\
+Background swapped & 0.797 & 0.735 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Task 2}
 Table~\ref{tab:task2} shows the accuracy of every subset of probes. All backbones are above 99.6\,\% on their own. DINOv2 + ConvNeXt has the best validation accuracy (2 errors out of 3{,}165 images) and was chosen ($C=10$ and $C=3$). On our test split it makes 7 errors (99.78\,\%). The subsets differ by only 1--3 images, so they are practically equivalent. On the Kaggle leaderboard it reaches a public score of 0.99810.
