@@ -146,20 +146,20 @@ Dropout, MixUp prob. & 0.05, \textbf{0.1}; \textbf{0.5}, 1.0 & 0.788 \\
 \subsection{Final models: train / validation / test}\label{sec:final}
 \begin{table}[t]
 \centering
-\caption{Final models trained on our split: accuracy on train / validation / test, and Kaggle public score. $^*$Earlier run with the same settings.}
+\caption{Final models trained on our split: accuracy on train / validation / test, and Kaggle public score. $^*$Earlier run with the same settings; --: not submitted (the CNN trained on all images scores 0.949).}
 \label{tab:final}
 \begin{tabular}{lccccc}
 \toprule
 Model & Params & Train & Val & Test & Kaggle \\
 \midrule
 Small CNN & 374k & 0.9650 & 0.8553 & 0.8455 & 0.842$^*$ \\
-Final CNN & 2.36M & 0.9995 & 0.9415 & 0.9425 & \todo{} \\
+Final CNN & 2.36M & 0.9995 & 0.9415 & 0.9425 & -- \\
 ViT & 5.24M & 0.9919 & 0.9438 & 0.9378 & 0.9356 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Both models fit their training images almost perfectly (Table~\ref{tab:final}) and lose 5 to 6 points on validation, the overfitting left after regularization. Validation and test agree within 0.6 point for both, so choosing settings on the validation split did not inflate the results, and the ViT's Kaggle score (0.936) is within 0.3 point of its test accuracy, so our test split is a good stand-in for Kaggle. For the Kaggle competition we also trained each model on more images. The final CNN settings trained on all 21{,}098 labelled images score 0.949, and the ViT settings trained on all images score \todo{vit\_full score} (planned for 80 epochs; the Colab session disconnected during epoch 76, so we use the weights saved after epoch 75, when the learning rate was already close to zero). Earlier runs on a 90/10 split, without a test part, scored 0.955 (5-block CNN with augmentation, 50 epochs) and 0.968 (ViT, 200 epochs). More training images help both models, and the ViT gains the most (+3.2 points from 14.8k to 19k images, although its runs also differ in length), as expected for a model with weaker built-in assumptions.
+Both models fit their training images almost perfectly (Table~\ref{tab:final}) and lose 5 to 6 points on validation, the overfitting left after regularization. Validation and test agree within 0.6 point for both, so choosing settings on the validation split did not inflate the results, and the ViT's Kaggle score (0.936) is within 0.3 point of its test accuracy, so our test split is a good stand-in for Kaggle. For the Kaggle competition we also trained each model on more images. The final CNN settings trained on all 21{,}098 labelled images score 0.949, and the ViT settings trained on all images score 0.946 (planned for 80 epochs; the Colab session disconnected during epoch 76, so we use the weights saved after epoch 75, when the learning rate was already close to zero). Earlier runs on a 90/10 split, without a test part, scored 0.955 (5-block CNN with augmentation, 50 epochs) and 0.968 (ViT, 200 epochs). More images help both models: the ViT goes from 0.936 to 0.946 with 43\,\% more images in a shorter run. Its best score, however, comes from the 200-epoch run on fewer images, so for the ViT the length of training matters more than 10\,\% more data, in line with its learning curve (Fig.~\ref{fig:vitcurves}), which was still rising at epoch 100. Our selected Kaggle submissions are the 0.968 ViT and the 0.949 CNN.
 
 \subsection{CNN versus ViT beyond accuracy}
 On the 3{,}165 test images the CNN reaches 0.9425 and the ViT 0.9378. Table~\ref{tab:contingency} shows that this 0.5-point gap is not meaningful: 105 images are classified correctly only by the CNN and 90 only by the ViT, and McNemar's exact test on these two counts gives $p=0.32$. The two models are statistically tied, which meets E3: the ViT does not beat the CNN, although it has twice as many parameters and needed 155 epochs against 40.
