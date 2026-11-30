@@ -233,3 +233,4 @@ report/*.pdf
 
 # Dataset images
 archive/
+weights.zip
